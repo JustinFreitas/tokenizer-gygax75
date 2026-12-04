@@ -1,6 +1,7 @@
 import "./libs/ImagePicker.js";
 import logger from "./libs/logger.js";
 import CONSTANTS from "./constants.js";
+import Tokenizer from "./tokenizer/Tokenizer.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -601,6 +602,22 @@ export function registerSettings() {
     config: true,
     type: Boolean,
     default: true,
+  });
+
+  game.settings.register(CONSTANTS.MODULE_ID, "layout-mode", {
+    name: `${CONSTANTS.MODULE_ID}.layout-mode.name`,
+    hint: `${CONSTANTS.MODULE_ID}.layout-mode.hint`,
+    scope: "player",
+    config: true,
+    type: String,
+    choices: {
+      "side-by-side": `${CONSTANTS.MODULE_ID}.layout-mode.side-by-side`,
+      tabbed: `${CONSTANTS.MODULE_ID}.layout-mode.tabbed`,
+    },
+    default: "side-by-side",
+    onChange: (value) => {
+      Tokenizer.openEditor?.applyLayout(value);
+    },
   });
 
   game.settings.register(CONSTANTS.MODULE_ID, "default-token-offset", {

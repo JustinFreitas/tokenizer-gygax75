@@ -1,5 +1,15 @@
 # Changelog
 
+# [5.1.0-gygax75.1]
+
+- Merge upstream v5.1.0:
+  - New "Tokenizer layout" setting: a tabbed layout shows the avatar and token one at a time, with layers on the right. Switch layouts from the Tokenizer window.
+  - Pasting or dropping an image into a view with Modify off now warns instead of adding a layer that is never saved.
+  - Closed Tokenizer windows no longer react to paste and drop (adopted upstream singleton `paste`/`drop` router in `Tokenizer.js`).
+  - Russian translation and support for non-Latin (e.g. Cyrillic) file paths by @spechurkin.
+- Preserve all Foundry V14 / Gygax75 fixes (`classes: ["ose", "dialog"]` + explicit `position` on all dialogs, `Hooks.on` context hooks, `filePicker: "image"`, `ImageBrowser` V14 guards, desaturated OMFG frame labels, and Node 24 CI).
+- Union upstream and local regression test suites in `tests/regressions.cjs` and add targeted `cross-spawn` override in `package.json`.
+
 # [5.0.3-gygax75.2]
 
 - Remove leaked global `window` `paste` and `drop` event listeners in `Tokenizer._onClose()` so Foundry canvas token copy-paste works normally after closing Tokenizer.
@@ -19,6 +29,13 @@
 - Slice initial assets in `ImageBrowser._prepareContext()` to `MAX_ASSETS` to prevent infinite scroll duplicate item appends.
 - Align `ImageBrowser._onRender` signature with ApplicationV2 lifecycle.
 - Update verified compatibility to Foundry V14.
+
+# [5.1.0]
+
+- New "Tokenizer layout" setting: a tabbed layout shows the avatar and token one at a time, with layers on the right. Switch layouts from the Tokenizer window.
+- Pasting or dropping an image into a view with Modify off now warns instead of adding a layer that is never saved.
+- Closed Tokenizer windows no longer react to paste and drop.
+- Russian translation and support for non-Latin (e.g. Cyrillic) file paths by @spechurkin
 
 # [5.0.3]
 

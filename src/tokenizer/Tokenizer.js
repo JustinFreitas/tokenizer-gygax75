@@ -7,6 +7,7 @@ import CONSTANTS from "../constants.js";
 import { TokenizerSaveLocations } from "../libs/TokenizerSaveLocations.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+let openTokenizer = null;
 
 export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2) {
 
@@ -313,6 +314,17 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
     this.avatarFileName = `${this.tokenOptions.name}.Avatar${this.nameSuffix}.${this.imageFormat}`;
     this.tokenFileName = `${this.tokenOptions.name}.Token${this.nameSuffix}.${this.imageFormat}`;
     this.activeLayerSelectorElement = null;
+    // layout: side-by-side or tabbed, tabbed mode always opens on the token tab
+    this.layoutMode = game.settings.get(CONSTANTS.MODULE_ID, "layout-mode") === "tabbed" ? "tabbed" : "side-by-side";
+    this.activeTab = "token";
+  }
+
+  get isTabbed() {
+    return this.layoutMode === "tabbed";
+  }
+
+  static get openEditor() {
+    return openTokenizer?.rendered && openTokenizer.element?.isConnected ? openTokenizer : null;
   }
 
   static PARTS = {
@@ -336,6 +348,8 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
       menuButton: Tokenizer.menuButton,
       invisibleButton: Tokenizer.invisibleButton,
       chooseImage: this.#onChooseImage,
+      toggleLayout: Tokenizer.toggleLayout,
+      switchTab: Tokenizer.switchTab,
     },
     position: {
       width: "auto",
@@ -364,7 +378,124 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
       pasteTarget,
       pasteTargetName,
       modifyAvatar: this.modifyAvatar,
+      layoutMode: this.layoutMode,
+      activeTab: this.activeTab,
+      layoutToggleIcon: this.layoutToggleIcon,
+      layoutToggleLabel: this.layoutToggleLabel,
     };
+  }
+
+  // icon and label for the layout toggle, they name the layout it switches to
+  get layoutToggleIcon() {
+    return this.isTabbed ? "fas fa-table-columns" : "fas fa-window-restore";
+  }
+
+  get layoutToggleLabel() {
+    return this.isTabbed
+      ? "vtta-tokenizer.layout.switch-side-by-side"
+      : "vtta-tokenizer.layout.switch-tabbed";
+  }
+
+  _getHeaderControls() {
+    const controls = super._getHeaderControls();
+    controls.push({
+      icon: this.layoutToggleIcon,
+      label: this.layoutToggleLabel,
+      action: "toggleLayout",
+    });
+    return controls;
+  }
+
+  // let the window size itself to its current contents
+  #autoSize() {
+    this.element.style.width = "";
+    this.element.style.height = "";
+    this.setPosition({ width: "auto", height: "auto" });
+  }
+
+  /**
+   * Switch between side-by-side and tabbed layouts without re-rendering,
+   * a re-render would rebuild the views and lose the current layers.
+   * @param {string} mode "side-by-side" or "tabbed"
+   */
+  applyLayout(mode) {
+    this.layoutMode = mode === "tabbed" ? "tabbed" : "side-by-side";
+    const root = this.element?.querySelector("#tokenizer");
+    if (!root) return;
+    root.classList.toggle("tokenizer-layout-tabbed", this.isTabbed);
+    root.classList.toggle("tokenizer-layout-side-by-side", !this.isTabbed);
+    for (const pane of root.querySelectorAll("[data-pane]")) {
+      if (this.isTabbed) {
+        pane.setAttribute("role", "tabpanel");
+        pane.setAttribute("aria-labelledby", `tokenizer-${pane.dataset.pane}-tab`);
+      } else {
+        pane.removeAttribute("role");
+        pane.removeAttribute("aria-labelledby");
+      }
+    }
+    this.setActiveTab(this.activeTab);
+    // refresh the header menu and footer button so the toggle matches the new layout
+    if (this.hasFrame) this._updateFrame({ window: {} });
+    const footerToggle = root.querySelector("#tokenizer-layout-toggle");
+    if (footerToggle) {
+      footerToggle.title = game.i18n.localize(this.layoutToggleLabel);
+      footerToggle.querySelector("i").className = this.layoutToggleIcon;
+    }
+    this.#autoSize();
+  }
+
+  setActiveTab(tab) {
+    this.activeTab = tab === "avatar" ? "avatar" : "token";
+    const root = this.element?.querySelector("#tokenizer");
+    if (!root) return;
+    root.dataset.activeTab = this.activeTab;
+    root.querySelectorAll(".tokenizer-tab").forEach((button) => {
+      const selected = button.dataset.tab === this.activeTab;
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    });
+    this.closeLayerSelector();
+  }
+
+  static async toggleLayout(event) {
+    event.preventDefault();
+    const mode = this.isTabbed ? "side-by-side" : "tabbed";
+    // the setting's onChange applies the layout to this window
+    await game.settings.set(CONSTANTS.MODULE_ID, "layout-mode", mode);
+  }
+
+  static async switchTab(event, target) {
+    event.preventDefault();
+    if (!this.isTabbed) return;
+    this.setActiveTab(target.dataset.tab);
+    // the avatar and token panes can differ in width as well as height
+    this.#autoSize();
+  }
+
+  static #onTabKeyDown(event) {
+    const tab = event.target.closest(".tokenizer-tab");
+    if (!tab) return;
+    const tabList = event.currentTarget;
+    let next;
+    switch (event.key) {
+      case "ArrowLeft":
+        next = tab.previousElementSibling ?? tabList.lastElementChild;
+        break;
+      case "ArrowRight":
+        next = tab.nextElementSibling ?? tabList.firstElementChild;
+        break;
+      case "Home":
+        next = tabList.firstElementChild;
+        break;
+      case "End":
+        next = tabList.lastElementChild;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    next.click();
+    next.focus();
   }
 
   static async #onChooseImage(event, button) {
@@ -468,9 +599,50 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
     await this.callback(this.tokenOptions);
   }
 
-  closeQuickLayerSelector(type) {
-    const menu = document.getElementById(`quick-${type}-menu`);
-    menu.classList.remove("show");
+  toggleLayerSelector(button, popup) {
+    const wasOpen = this.activeLayerSelectorElement === popup;
+    this.closeLayerSelector();
+    if (wasOpen) return;
+    this.lastControlButtonClicked = button;
+    this.activeLayerSelectorElement = popup;
+    popup.classList.add("show");
+    if (this.isTabbed) this.#positionPopup(button, popup);
+  }
+
+  #positionPopup(button, popup) {
+    const root = button.closest("#tokenizer");
+    const frame = popup.offsetParent;
+    const scale = this.position.scale ?? 1;
+    const { clientWidth, clientHeight } = button.ownerDocument.documentElement;
+    const rootBounds = root.getBoundingClientRect();
+    const frameBounds = frame.getBoundingClientRect();
+    const anchor = button.getBoundingClientRect();
+    const left = Math.max(0, rootBounds.left);
+    const top = Math.max(0, rootBounds.top);
+    const right = Math.min(clientWidth, rootBounds.left + (root.clientWidth * scale));
+    const bottom = Math.min(clientHeight, rootBounds.top + (root.clientHeight * scale));
+
+    popup.style.setProperty("--tokenizer-popup-max-width", `${(right - left) / scale}px`);
+    popup.style.removeProperty("--tokenizer-popup-max-height");
+    const { width, height } = popup.getBoundingClientRect();
+    const gap = 4 * scale;
+    const above = Math.max(0, anchor.top - gap - top);
+    const below = Math.max(0, bottom - anchor.bottom - gap);
+    const openAbove = height > below && above > below;
+    const availableHeight = openAbove ? above : below;
+    const popupLeft = Math.max(left, Math.min(anchor.left, right - width));
+    const popupTop = openAbove ? anchor.top - gap - Math.min(height, availableHeight) : anchor.bottom + gap;
+
+    // Relative to the popup's containing block, outside the scrolling layer list.
+    const relativeLeft = ((popupLeft - frameBounds.left) / scale) - frame.clientLeft;
+    const relativeTop = ((popupTop - frameBounds.top) / scale) - frame.clientTop;
+    popup.style.setProperty("--tokenizer-popup-left", `${relativeLeft}px`);
+    popup.style.setProperty("--tokenizer-popup-top", `${relativeTop}px`);
+    popup.style.setProperty("--tokenizer-popup-max-height", `${availableHeight / scale}px`);
+  }
+
+  closeLayerSelector() {
+    this.activeLayerSelectorElement?.classList.remove("show");
     this.lastControlButtonClicked = null;
     this.activeLayerSelectorElement = null;
   }
@@ -524,62 +696,9 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
     });
   }
 
-  _bindWindowListeners() {
-    this._unbindWindowListeners();
-    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
-    this._onWindowPaste = (e) => {
-      game.canvas.layers.forEach((layer) => {
-        layer._copy = [];
-      });
-      e.stopPropagation();
-      this.pasteImage(e);
-    };
-    this._onWindowDrop = (e) => {
-      e.stopPropagation();
-      this.pasteImage(e);
-    };
-    window.addEventListener("paste", this._onWindowPaste);
-    window.addEventListener("drop", this._onWindowDrop);
-  }
-
-  _unbindWindowListeners() {
-    if (typeof window === "undefined" || typeof window.removeEventListener !== "function") return;
-    if (this._onWindowPaste) {
-      window.removeEventListener("paste", this._onWindowPaste);
-      this._onWindowPaste = null;
-    }
-    if (this._onWindowDrop) {
-      window.removeEventListener("drop", this._onWindowDrop);
-      this._onWindowDrop = null;
-    }
-  }
-
   _onRender() {
-    this._bindWindowListeners();
-    if (this.element && !this.element.dataset?.tokenizerMousedownBound) {
-      if (this.element.dataset) this.element.dataset.tokenizerMousedownBound = "true";
-      this.element.addEventListener("mousedown", (e) => {
-        // this handles clearing of the selector pop ups when a non popup is clicked
-        if (!this.activeLayerSelectorElement) return;
-        if (
-          !this.activeLayerSelectorElement.contains(e.target)
-          && !this.lastControlButtonClicked?.contains(e.target)
-        ) {
-          e.preventDefault();
-          this.activeLayerSelectorElement.classList.remove("show");
-          this.activeLayerSelectorElement = null;
-          this.lastControlButtonClicked = null;
-        }
-      }, false);
-    }
     this.loadImages();
-  }
-
-  async _onClose(options) {
-    this._unbindWindowListeners();
-    if (typeof super._onClose === "function") {
-      await super._onClose(options);
-    }
+    this.element.querySelector(".tokenizer-tabs")?.addEventListener("keydown", Tokenizer.#onTabKeyDown);
   }
 
   static async filePickerThumbs(event, target) {
@@ -655,18 +774,13 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
         break;
       }
       case "quick-preset": {
-        // pop up selection box
         const button = document.getElementById(`quick-${targetName}`);
         const menu = document.getElementById(`quick-${targetName}-menu`);
-        menu.classList.toggle("show");
-        this.lastControlButtonClicked = button;
-        this.activeLayerSelectorElement = menu.classList.contains("show")
-          ? menu
-          : null;
+        this.toggleLayerSelector(button, menu);
         break;
       }
       case "quick-token-dynamic": {
-        this.closeQuickLayerSelector(targetName);
+        this.closeLayerSelector();
         const frameIds = view.layers.filter((l) => ["mask", "frame"].includes(l.type)).map((l) => l.id);
         for (const id of frameIds) {
           view.removeImageLayer(id);
@@ -677,7 +791,7 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
       }
       case "quick-avatar-lineart":
       case "quick-token-lineart": {
-        this.closeQuickLayerSelector(targetName);
+        this.closeLayerSelector();
         const removalTypes = isAvatar ? ["mask", "frame"] : ["mask", "frame", "original"];
         const frameIds = view.layers.filter((l) => removalTypes.includes(l.type)).map((l) => l.id);
         for (const id of frameIds) {
@@ -704,7 +818,7 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
       }
       case "quick-avatar-reset":
       case "quick-token-reset": {
-        this.closeQuickLayerSelector(targetName);
+        this.closeLayerSelector();
         view.removeAllLayers();
         if (isAvatar) {
           await this._initAvatar();
@@ -969,9 +1083,31 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
   }
 
   pasteImage(event) {
-    const pasteTarget = game.settings.get(CONSTANTS.MODULE_ID, "paste-target");
-    const view = pasteTarget === "token" ? this.Token : this.Avatar;
-    Utils.extractImage(event, view);
+    const data = event.clipboardData ?? event.dataTransfer;
+    const files = Array.from(data?.items ?? [])
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (!files.length) return;
+
+    const pasteTarget = this.isTabbed
+      ? this.activeTab
+      : game.settings.get(CONSTANTS.MODULE_ID, "paste-target");
+    const isToken = pasteTarget === "token";
+    const canModify = () => (isToken ? this.modifyToken : this.modifyAvatar);
+    if (!canModify()) {
+      ui.notifications.warn(game.i18n.format("vtta-tokenizer.notification.enableModifyToImport", {
+        modify: game.i18n.localize("vtta-tokenizer.label.Modify"),
+        target: game.i18n.localize(isToken ? "vtta-tokenizer.label.token" : "vtta-tokenizer.label.avatar"),
+      }));
+      return;
+    }
+
+    const view = isToken ? this.Token : this.Avatar;
+    if (!view) return;
+    Utils.loadImageFiles(files, (image) => {
+      if (this.rendered && view.canvas.isConnected && canModify()) view.addImageLayer(image, { type: "image" });
+    });
   }
 
   _loadTokenImageToTokenView() {
@@ -1002,7 +1138,10 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
 
     if (this.tokenOptions.isWildCard) {
       const header = document.getElementById("tokenizer-token-header");
-      header.innerText = `${game.i18n.localize("vtta-tokenizer.label.token")} (${game.i18n.localize("vtta-tokenizer.label.Wildcard")})`;
+      const wildcardLabel = `${game.i18n.localize("vtta-tokenizer.label.token")} (${game.i18n.localize("vtta-tokenizer.label.Wildcard")})`;
+      header.innerText = wildcardLabel;
+      const tab = this.element.querySelector("#tokenizer-token-tab");
+      if (tab) tab.innerText = wildcardLabel;
       this.Token = new View(this, game.settings.get(CONSTANTS.MODULE_ID, "token-size"), tokenView);
       this._loadTokenImageToTokenView();
     } else {
@@ -1014,3 +1153,38 @@ export default class Tokenizer extends HandlebarsApplicationMixin(ApplicationV2)
   }
 
 }
+function onTokenizerImageInput(event) {
+  const app = Tokenizer.openEditor;
+  if (!app) return;
+  if (event.type === "paste") {
+    game.canvas.layers.forEach((layer) => {
+      layer._copy = [];
+    });
+  }
+  event.stopPropagation();
+  app.pasteImage(event);
+}
+
+Hooks.on("renderTokenizer", (app) => {
+  if (app.element.isConnected) openTokenizer = app;
+  window.addEventListener("paste", onTokenizerImageInput);
+  window.addEventListener("drop", onTokenizerImageInput);
+  app.element.addEventListener("scroll", (event) => {
+    if (app.isTabbed && event.target.contains(app.lastControlButtonClicked)) app.closeLayerSelector();
+  }, true);
+  app.element.addEventListener("mousedown", async (e) => {
+    // this handles clearing if the selector pop ups when a non popup is clicked
+    if (!app.activeLayerSelectorElement) return;
+    if (!app.activeLayerSelectorElement.contains(e.target)
+     && !app.lastControlButtonClicked.contains(e.target)
+    ) {
+      e.preventDefault();
+      app.closeLayerSelector();
+    }
+  }, false);
+});
+
+Hooks.on("closeTokenizer", (app) => {
+  // A pending save can close an older editor after another editor has opened.
+  if (openTokenizer === app) openTokenizer = null;
+});

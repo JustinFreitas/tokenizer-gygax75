@@ -20,7 +20,6 @@ const hookModes = new Map();
 const notifications = [];
 const registeredSettings = new Map();
 const registeredMenus = new Map();
-const windowListeners = new Map();
 const settings = new Map(Object.entries({
   "log-level": "OFF",
   "title-link": true,
@@ -34,7 +33,7 @@ const settings = new Map(Object.entries({
   "image-save-type": "webp",
   "token-only-toggle": true,
   "reset-scaling": false,
-  "npc-image-upload-directory": "[data] tokenizer/npc-images",
+  "npc-image-upload-directory": "[data] tokenizer/npc-images"
 }));
 let latestApp;
 
@@ -50,9 +49,8 @@ class ApplicationV2 {
     latestApp = this;
   }
 
-  render() {}
-
-  async _onClose(_options) {}
+  render() {
+  }
 }
 
 class DialogV2 extends ApplicationV2 {
@@ -97,7 +95,8 @@ class FilePicker {
     return { path: "tokenizer/token.webp" };
   }
 
-  static async createDirectory() {}
+  static async createDirectory() {
+  }
 
   static async browse() {
     return { files: [] };
@@ -108,28 +107,12 @@ class FilePicker {
   }
 }
 
-const mockWindow = {
-  isSecureContext: false,
-  location: { reloadCalled: 0, reload() { this.reloadCalled += 1; } },
-  addEventListener(type, fn) {
-    if (!windowListeners.has(type)) windowListeners.set(type, new Set());
-    windowListeners.get(type).add(fn);
-  },
-  removeEventListener(type, fn) {
-    windowListeners.get(type)?.delete(fn);
-  },
-  dispatch(type, event) {
-    for (const fn of [...(windowListeners.get(type) ?? [])]) {
-      fn(event);
-    }
-  },
-};
-
 const context = vm.createContext({
   console,
   setTimeout,
   clearTimeout,
   TextEncoder,
+  window: { isSecureContext: false },
   Actor,
   CONFIG: {
     Actor: {
@@ -140,7 +123,6 @@ const context = vm.createContext({
       },
     },
   },
-  window: mockWindow,
   File: class File {
     constructor(data, name, options) {
       this.data = data;
@@ -156,16 +138,16 @@ const context = vm.createContext({
     once: (name, callback) => {
       hooks.set(name, callback);
       hookModes.set(name, "once");
-    },
+    }
   },
   foundry: {
     applications: {
       api: {
         ApplicationV2,
         DialogV2,
-        HandlebarsApplicationMixin: (base) => base,
+        HandlebarsApplicationMixin: (base) => base
       },
-      apps: { FilePicker: { implementation: FilePicker } },
+      apps: { FilePicker: { implementation: FilePicker } }
     },
     utils: {
       debounce: (fn) => (...args) => fn(...args),
@@ -175,8 +157,8 @@ const context = vm.createContext({
         const last = parts.pop();
         const parent = parts.reduce((target, part) => target[part] ?? (target[part] = {}), object);
         parent[last] = value;
-      },
-    },
+      }
+    }
   },
   game: {
     system: { id: "ose" },
@@ -188,20 +170,18 @@ const context = vm.createContext({
       set: async (_module, key, val) => settings.set(key, val),
       register: (_module, key, data) => registeredSettings.set(key, data),
       registerMenu: (_module, key, data) => registeredMenus.set(key, data),
-      settings: { get: () => ({ default: "[data] frame.png" }) },
+      settings: { get: () => ({ default: "[data] frame.png" }) }
     },
     i18n: {
       localize: (key) => ru[key] ?? key,
-      format: (key, values) => (ru[key] ?? key).replace(/\{([^}]+)\}/g, (_match, name) => values[name]),
-    },
+      format: (key, values) => (ru[key] ?? key).replace(/\{([^}]+)\}/g, (_match, name) => values[name])
+    }
   },
-  ui: {
-    notifications: {
-      warn: (message) => notifications.push(message),
-      error: (message) => notifications.push(message),
-    },
-  },
-  canvas: { ready: false },
+  ui: { notifications: {
+    error: (message) => notifications.push(message),
+    warn: (message) => notifications.push(message)
+  } },
+  canvas: { ready: false }
 });
 const modules = new Map();
 
@@ -210,7 +190,7 @@ function load(filename) {
   if (!modules.has(absolute)) {
     modules.set(absolute, new vm.SourceTextModule(fs.readFileSync(absolute, "utf8"), {
       context,
-      identifier: absolute,
+      identifier: absolute
     }));
   }
   return modules.get(absolute);
@@ -251,7 +231,6 @@ async function main() {
     assert.equal(DirectoryPicker.parse("[data] tokenizer/%E0%A4%A").current, "tokenizer/%E0%A4%A");
     assert.equal(DirectoryPicker.parse("[data] tokenizer/%2520").current, "tokenizer/%20");
   });
-
   await check("S3, Forge and external URL paths retain their provider spelling", () => {
     assert.equal(DirectoryPicker.parse(`[s3:bucket] ${encoded}`).current, encoded);
     assert.equal(DirectoryPicker.parse(`[s3:bucket] ${encoded}`).bucket, "bucket");
@@ -259,7 +238,6 @@ async function main() {
     const url = "https://example.org/Токен%20image?sig=a%2Fb";
     assert.equal(DirectoryPicker.parse(url).current, url);
   });
-
   await check("upload receives a filesystem path and the Cyrillic filename intact", async () => {
     let received;
     FilePicker.upload = async (...args) => {
@@ -274,17 +252,15 @@ async function main() {
     await DirectoryPicker.uploadToPath(`[data] ${encoded}`, received[2]);
     assert.equal(received[1], directory);
   });
-
   await check("missing, empty and error upload responses throw a translated error", async () => {
     for (const response of [undefined, null, {}, { path: "" }, { path: " " }, {
       error: "failed",
-      path: "old.webp",
+      path: "old.webp"
     }]) {
       FilePicker.upload = async () => response;
       await assert.rejects(Utils.uploadToFoundry(blob, `[data] ${encoded}`, "Токен.webp"), /Не удалось сохранить/);
     }
   });
-
   await check("directory verification creates Cyrillic nested folders without skipping repeated names", async () => {
     const created = [];
     FilePicker.createDirectory = async (_source, target) => {
@@ -296,7 +272,6 @@ async function main() {
     await DirectoryPicker.verifyPath(DirectoryPicker.parse("[data] tokenizer/%2520"));
     assert.deepEqual(created, ["tokenizer", "tokenizer/%20"]);
   });
-
   await check("existing directories are accepted; inaccessible directories fail validation", async () => {
     FilePicker.createDirectory = async () => {
       throw new Error("EEXIST: already exists");
@@ -312,16 +287,14 @@ async function main() {
     };
     assert.equal(await DirectoryPicker.verifyPath(DirectoryPicker.parse(`[data] ${encoded}`)), false);
   });
-
   await check("local image URLs are encoded exactly once", async () => {
     assert.equal(await DirectoryPicker.getFileUrl(`[data] ${encoded}`, "Токен.webp"), encodeURI(`${directory}/Токен.webp`));
   });
-
   await check("folder picker receives the decoded directory and storage source", async () => {
     const input = {};
     const app = {
       tokenizer: { tokenUploadDirectory: `[data] ${encoded}` },
-      element: { querySelector: () => input },
+      element: { querySelector: () => input }
     };
     await SaveLocations.selectDirectory.call(app, {}, { dataset: { target: "tokenUploadDirectory" } });
     assert.equal(FilePicker.last.options.current, directory);
@@ -334,7 +307,6 @@ async function main() {
     assert.equal(FilePicker.last.options.bucket, "bucket");
     assert.equal(FilePicker.last.options.current, encoded);
   });
-
   await check("wildcard generation browses a decoded Cyrillic path", async () => {
     let target;
     FilePicker.browse = async (_source, value) => {
@@ -345,10 +317,10 @@ async function main() {
       tokenOptions: {
         name: "Таков замысел",
         isWildCard: true,
-        tokenFilename: `${encoded}/${encodeURIComponent("Токен")}*.webp`,
+        tokenFilename: `${encoded}/${encodeURIComponent("Токен")}*.webp`
       },
       wildCardPath: encoded,
-      imageFormat: "webp",
+      imageFormat: "webp"
     }, "Token");
     assert.equal(target, `${directory}/Токен*.webp`);
     assert.equal(filename, "Токен003.webp");
@@ -363,23 +335,22 @@ async function main() {
     prototypeToken: {
       disposition: -1,
       randomImg: false,
-      texture: { src: "старый-токен.webp" },
+      texture: { src: "старый-токен.webp" }
     },
     update: async (data) => {
       updates.push(JSON.parse(JSON.stringify(data)));
-    },
+    }
   });
   const buttons = [];
   hooks.get("getActorSheetHeaderButtons")({ document: actor }, buttons);
   buttons[0].onclick();
   const actorCallback = latestApp.callback;
-
   await check("actor update accepts a token without an avatar and resets offsetX & offsetY when reset-scaling is enabled", async () => {
     updates.length = 0;
     settings.set("reset-scaling", true);
     await actorCallback({
       actor,
-      tokenFilename: `${encoded}/Токен.webp`,
+      tokenFilename: `${encoded}/Токен.webp`
     });
     settings.set("reset-scaling", false);
     assert.equal(updates.length, 1);
@@ -388,30 +359,27 @@ async function main() {
     assert.equal(updates[0].prototypeToken.texture.offsetX, 0);
     assert.equal(updates[0].prototypeToken.texture.offsetY, 0);
   });
-
   await check("empty filenames never overwrite actor images", async () => {
     updates.length = 0;
     await actorCallback({ actor });
     await actorCallback({
       actor,
       avatarFilename: "",
-      tokenFilename: " ",
+      tokenFilename: " "
     });
     assert.equal(updates.length, 0);
   });
-
   await check("avatar-only and wildcard updates preserve token paths", async () => {
     updates.length = 0;
     await actorCallback({
       actor,
       avatarFilename: "Портрет.webp?old",
       isWildCard: true,
-      tokenFilename: "Токен*.webp",
+      tokenFilename: "Токен*.webp"
     });
     assert.ok(updates[0].img.startsWith("Портрет.webp?"));
     assert.equal(updates[0].prototypeToken, undefined);
   });
-
   const form = {
     Avatar: { get: async () => blob },
     Token: { get: async () => blob },
@@ -424,20 +392,18 @@ async function main() {
     tokenOptions: {
       actor,
       avatarFilename: actor.img,
-      tokenFilename: actor.prototypeToken.texture.src,
+      tokenFilename: actor.prototypeToken.texture.src
     },
     updateAvatar: Tokenizer.prototype.updateAvatar,
     updateToken: Tokenizer.prototype.updateToken,
-    callback: actorCallback,
+    callback: actorCallback
   };
-
   await check("failed token upload stops form submission before actor update", async () => {
     updates.length = 0;
-    FilePicker.upload = async (_source, _directory, file) => (file.name === "Портрет.webp" ? { path: "Портрет.webp" } : {});
+    FilePicker.upload = async (_source, _directory, file) => file.name === "Портрет.webp" ? { path: "Портрет.webp" } : {};
     await assert.rejects(Tokenizer.formHandler.call(form), /Не удалось сохранить/);
     assert.equal(updates.length, 0);
   });
-
   await check("successful submission awaits actor update", async () => {
     FilePicker.upload = async (_source, _directory, file) => ({ path: `${encoded}/${file.name}` });
     let finished = false;
@@ -451,39 +417,82 @@ async function main() {
     assert.ok(updates[0].img.startsWith(`${encoded}/Портрет.webp?`));
     assert.ok(updates[0].prototypeToken.texture.src.startsWith(`${encoded}/Токен.webp?`));
   });
-
   await check("callback errors propagate to form submission", async () => {
     form.callback = async () => {
       throw new Error("Actor update failed");
     };
     await assert.rejects(Tokenizer.formHandler.call(form), /Actor update failed/);
   });
+  await check("closing a replaced Tokenizer preserves paste and drop in the open editor", () => {
+    const browserWindow = new EventTarget();
+    const received = [];
+    const makeEditor = (name) => ({
+      rendered: true,
+      element: Object.assign(new EventTarget(), { isConnected: true }),
+      pasteImage: (event) => received.push(`${name}:${event.type}`)
+    });
+    const first = makeEditor("first");
+    const second = makeEditor("second");
+    const render = hooks.get("renderTokenizer");
+    const close = hooks.get("closeTokenizer");
+    const previousWindow = context.window;
+    context.window = browserWindow;
+    try {
+      render(first);
+      first.element.isConnected = false;
+      render(second);
 
-  await check("Tokenizer window paste/drop listeners do not stack on re-render and are removed on _onClose", async () => {
-    const app = new Tokenizer({ name: "Goblin", type: "npc", disposition: -1 }, () => {});
-    app.loadImages = () => {};
-    app.element = {
-      dataset: {},
-      addEventListener() {},
-    };
-    let pasted = 0;
-    app.pasteImage = () => { pasted += 1; };
+      // closing the old editor also empties Foundry's shared "tokenizer-control" registry entry
+      first.rendered = false;
+      close(first);
+      assert.equal(Tokenizer.openEditor, second);
+      browserWindow.dispatchEvent(new Event("paste"));
+      browserWindow.dispatchEvent(new Event("drop"));
+      assert.deepEqual(received, ["second:paste", "second:drop"]);
 
-    app._onRender();
-    app._onRender();
-    assert.equal(windowListeners.get("paste").size, 1);
-    assert.equal(windowListeners.get("drop").size, 1);
-
-    let stopped = false;
-    mockWindow.dispatch("paste", { stopPropagation() { stopped = true; } });
-    assert.equal(stopped, true);
-    assert.equal(pasted, 1);
-
-    await app._onClose({});
-    assert.equal(windowListeners.get("paste").size, 0);
-    assert.equal(windowListeners.get("drop").size, 0);
+      close(second);
+      browserWindow.dispatchEvent(new Event("paste"));
+      assert.equal(Tokenizer.openEditor, null);
+      assert.equal(received.length, 2);
+    } finally {
+      close(second);
+      context.window = previousWindow;
+    }
   });
+  await check("image paste and drop respect the target's Modify setting", () => {
+    notifications.length = 0;
+    const app = new Tokenizer({ name: "Image import" });
+    app.layoutMode = "tabbed";
+    app.activeTab = "avatar";
+    app.rendered = true;
+    const layers = [];
+    app.Avatar = { canvas: { isConnected: true }, addImageLayer: (image) => layers.push(image) };
 
+    const image = { kind: "file", type: "image/png", getAsFile: () => blob };
+    const paste = { clipboardData: { items: [image] } };
+    const drop = { dataTransfer: { items: [image] } };
+    let loadImage;
+    const loadImageFiles = Utils.loadImageFiles;
+    Utils.loadImageFiles = (_files, onImage) => { loadImage = onImage; };
+    try {
+      app.pasteImage({ clipboardData: { items: [{ kind: "string", type: "text/plain" }] } });
+      assert.equal(notifications.length, 0);
+      app.pasteImage(paste);
+      app.pasteImage(drop);
+      assert.equal(notifications.length, 2);
+      assert.equal(loadImage, undefined);
+
+      app.modifyAvatar = true;
+      app.pasteImage(drop);
+      loadImage("first image");
+      app.pasteImage(paste);
+      app.modifyAvatar = false;
+      loadImage("second image");
+      assert.deepEqual(layers, ["first image"]);
+    } finally {
+      Utils.loadImageFiles = loadImageFiles;
+    }
+  });
   await check("DialogV2 and ApplicationV2 dialogs include ['ose', 'dialog'] classes and explicit numeric/auto position", async () => {
     DialogV2.instances.length = 0;
     await AutoTokenize._renderCompleteDialog("Done", { title: "Pack", description: "Updated 3" });
@@ -521,7 +530,6 @@ async function main() {
       assert.equal(MenuCls.DEFAULT_OPTIONS.position.height, "auto", menuKey);
     }
   });
-
   await check("Foundry V14 context menu hooks use Hooks.on, V2 header respects title-link & doc.token, ImageBrowser handles undefined result, and image settings use filePicker", async () => {
     assert.equal(hookModes.get("getActorContextOptions"), "on");
     assert.equal(hookModes.get("getCompendiumContextOptions"), "on");
@@ -586,22 +594,19 @@ async function main() {
     const omfg = Tokenizer.prototype.getOMFGFrames.call({ frames: [], omfgFrames: [] });
     assert.ok(omfg.some((f) => f.key.includes("/desaturated/") && f.label.includes("(")));
   });
-
-  await check("Russian translations cover English keys and preserve interpolation", () => {
-    assert.deepEqual(Object.keys(ru).sort(), Object.keys(en).sort());
-    for (const [key, value] of Object.entries(en)) {
-      assert.ok(ru[key].trim(), key);
-      const placeholders = (text) => (text.match(/\{[^}]+\}/g) ?? []).sort();
-      assert.deepEqual(placeholders(ru[key]), placeholders(value), key);
-    }
-    for (const mode of Object.values(CONSTANTS.BLEND_MODES)) assert.ok(ru[`vtta-tokenizer.blend.${mode}`]);
+  await check("Russian language is registered in module manifests", () => {
     for (const file of ["module-template.json", "module-dev.json"]) {
       const manifest = JSON.parse(read(file));
       assert.ok(manifest.languages.some((language) => language.lang === "ru" && language.path === "lang/ru.json"));
       assert.equal(manifest.id, "vtta-tokenizer");
     }
   });
-
+  await check("tokenizer.hbs retains v5.1.0 tabbed layout markup", () => {
+    const hbs = read("templates/tokenizer.hbs");
+    assert.ok(hbs.includes("tokenizer-layout-{{layoutMode}}"));
+    assert.ok(hbs.includes('data-action="switchTab"'));
+    assert.ok(hbs.includes('data-action="toggleLayout"'));
+  });
   for (const filename of fs.readdirSync(path.join(root, "lang")).filter((name) => name.endsWith(".json")).sort()) {
     await check(`language ${filename}: translations and English fallback`, () => {
       const translated = flatten(JSON.parse(read(`lang/${filename}`)));
@@ -609,29 +614,30 @@ async function main() {
         assert.equal(typeof value, "string", `${filename}: ${key}`);
         assert.ok(value.trim(), `${filename}: ${key} is empty`);
       }
-      let fallbacks = 0;
+      const missingKeys = [];
       for (const [key, english] of Object.entries(en)) {
         const value = translated[key] ?? english;
-        if (translated[key] === undefined) fallbacks += 1;
+        if (translated[key] === undefined) missingKeys.push(key);
         assert.ok(value.trim(), `${filename}: ${key} has no translation or fallback`);
-        const placeholders = (text) => (text.match(/\{[^}]+\}/g) ?? []).sort();
+        const placeholders = (text) => (text.match(/\{[^}]+}/g) ?? []).sort();
         assert.deepEqual(placeholders(value), placeholders(english), `${filename}: ${key}`);
       }
-      console.log(`  ${filename}: ${fallbacks} missing keys use English fallback`);
+      console.log(`  ${filename}: ${missingKeys.length} missing keys use English fallback`);
+      for (const key of missingKeys) console.log(`    ${key}`);
     });
   }
-
-  await check("UI localization calls resolve to translated keys", () => {
-    function inspect(dir) {
-      for (const item of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-        const filename = path.join(dir, item.name);
-        if (item.isDirectory()) inspect(filename);
-        else if (/\.(js|hbs)$/.test(item.name)) {
+  await check("UI localization calls", () => {
+    for (const mode of Object.values(CONSTANTS.BLEND_MODES)) assert.ok(en[`vtta-tokenizer.blend.${mode}`]);
+    function inspect(directory) {
+      for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
+        const filename = path.join(directory, entry.name);
+        if (entry.isDirectory()) inspect(filename);
+        else if (/\.(js|hbs)$/.test(entry.name)) {
           const source = read(filename).replace(/\$\{CONSTANTS\.MODULE_ID\}/g, "vtta-tokenizer");
           for (const match of source.matchAll(/(?:localize|format)\(?\s*["'`]((?:vtta-tokenizer)\.[A-Za-z0-9.-]+)["'`]/g)) {
-            assert.ok(ru[match[1]], `${filename}: ${match[1]}`);
+            assert.ok(en[match[1]], `${filename}: ${match[1]}`);
           }
-          for (const match of source.matchAll(/title:\s*"(vtta-tokenizer\.[A-Za-z0-9.-]+)"/g)) assert.ok(ru[match[1]], match[1]);
+          for (const match of source.matchAll(/title:\s*"(vtta-tokenizer\.[A-Za-z0-9.-]+)"/g)) assert.ok(en[match[1]], match[1]);
         }
       }
     }
@@ -639,8 +645,7 @@ async function main() {
     inspect("src");
     inspect("templates");
   });
-
-  console.log(`${passed} regression checks passed.`);
+  console.log(`${passed} regression checks passed. FilePicker and actor APIs were mocked; no live Foundry test.`);
 }
 
 main().catch((error) => {

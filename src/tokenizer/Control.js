@@ -2,27 +2,6 @@ import CONSTANTS from "../constants.js";
 
 export default class Control {
 
-  toggleVisibleDiv(button, element) {
-    // this.tokenizer.activeLayerSelectorElement currently selected selector
-    // this.tokenizer.lastControlButtonClicked the last clicked selector button
-
-    // cases
-    // selector button clicked, show selector
-    // selector button clicked, dismiss selector
-    // - clicked back on button after selector dismissed by button click
-    // clicked inside selector, nothing
-    // clicked outside selector, dismiss selector
-    // - clicked back on button after selector dismissed by outside click
-    // click on another button, dismiss selector, show new selector
-
-    element.classList.toggle("show");
-    this.tokenizer.lastControlButtonClicked = button;
-    this.tokenizer.activeLayerSelectorElement = element.classList.contains("show")
-      ? element
-      : null;
-  }
-
-
   view = document.createElement('div');
 
   idNumber = document.createElement("div");
@@ -273,7 +252,7 @@ export default class Control {
     // send an activate event when clicked
     masksControl.addEventListener("click", (event) => {
       event.preventDefault();
-      this.toggleVisibleDiv(masksControl, maskSelectorSpan);
+      this.tokenizer.toggleLayerSelector(masksControl, maskSelectorSpan);
     }, true);
 
     // blend mode controls
@@ -378,7 +357,7 @@ export default class Control {
 
     layerMovementControl.addEventListener("click", (event) => {
       event.preventDefault();
-      this.toggleVisibleDiv(this.layerMovementControl, layerMovementSelectorDiv);
+      this.tokenizer.toggleLayerSelector(layerMovementControl, layerMovementSelectorDiv);
     }, true);
 
     let buttonDiv = document.createElement("div");
@@ -601,7 +580,7 @@ export default class Control {
     // send an activate event when clicked
     adjustmentSelectionControl.addEventListener("click", (event) => {
       event.preventDefault();
-      this.toggleVisibleDiv(adjustmentSelectionControl, adjustmentControlsSpan);
+      this.tokenizer.toggleLayerSelector(adjustmentSelectionControl, adjustmentControlsSpan);
     }, true);
 
     // opacity controls
@@ -773,7 +752,7 @@ export default class Control {
     // send an activate event when clicked
     colorSelectionControl.addEventListener("click", (event) => {
       event.preventDefault();
-      this.toggleVisibleDiv(colorSelectionControl, this.colorBoxSpan);
+      this.tokenizer.toggleLayerSelector(colorSelectionControl, this.colorBoxSpan);
     }, true);
 
     let colorThresholdSliderControl = document.createElement('input');
@@ -1055,7 +1034,7 @@ export default class Control {
 
   endAlphaPicking() {
     this.getAlpha.classList.remove('active');
-    this.colorBoxSpan.classList.toggle("show");
+    if (this.tokenizer.activeLayerSelectorElement === this.colorBoxSpan) this.tokenizer.closeLayerSelector();
   }
 
   enableMoveUp() {

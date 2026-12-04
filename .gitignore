@@ -2,3 +2,4 @@ node_modules
 module.json
 dist/
 *.zip
+.idea/
